@@ -67,7 +67,15 @@ export class UsersService {
       });
       user.isActive = true;
     }
-    return user;
+    // OAuth-only users (Sign in with Apple / Google) have no email+password
+    // credential. The apps read this to skip the "create password" onboarding
+    // step for them, which App Store Review Guideline 4 (Sign in with Apple)
+    // forbids requiring.
+    const credential = await this.prisma.account.findFirst({
+      where: { userId, providerId: 'credential', NOT: { password: null } },
+      select: { id: true },
+    });
+    return { ...user, hasPassword: credential !== null };
   }
 
   /**
