@@ -12,8 +12,8 @@ export class IapVerifyDto {
 
   @ApiProperty({
     description:
-      'Store product id (e.g. premium_monthly, gold_yearly) — must map to a Planovar tier/cycle',
-    example: 'premium_monthly',
+      'Store product id (e.g. vendor_premium_monthly, vendor_gold_yearly), must map to a Planovar tier/cycle',
+    example: 'vendor_premium_monthly',
   })
   @IsString()
   @MinLength(1)
