@@ -82,19 +82,27 @@ if (process.env.APPLE_SERVICE_ID && appleClientSecret) {
   };
 }
 
-// Sign in with Apple uses `response_mode=form_post`, so Apple delivers the OAuth
-// callback as a CROSS-SITE POST. A `SameSite=Lax` cookie is not sent on a
-// cross-site POST, so Better Auth's signed `state` cookie goes missing and the
-// callback fails with `state_security_mismatch` — the sign-in then hangs on a
-// blank page. (Google is unaffected: it returns via a top-level GET, where Lax
-// cookies ride along.) `SameSite=None` lets the state cookie survive Apple's
-// POST; browsers only accept SameSite=None with `Secure`, so this is gated to
-// HTTPS deployments. Local http dev keeps the Lax default (Apple is not
-// exercised there). Scoped to the short-lived `state` cookie only — the session
-// cookie stays SameSite=Lax, so the platform's CSRF posture is unchanged.
-const useCrossSiteStateCookie = (process.env.API_BASE_URL ?? '').startsWith(
-  'https://',
-);
+// ── Sign in with Apple cross-site callback handling ────────────────────────
+// Apple uses `response_mode=form_post`, so it delivers the OAuth callback as a
+// CROSS-SITE POST to /api/auth/callback/apple. Two consequences we handle:
+//
+//  1. State storage. With the default "database" strategy Better Auth persists
+//     the OAuth state in a `verification` row at /oauth/start and looks it up at
+//     the callback. Our relay starts the flow with a SERVER-SIDE
+//     `auth.api.signInSocial()` call, and that row was not being found at the
+//     cross-site callback (`State mismatch: verification not found`). The
+//     "cookie" strategy instead carries the whole state in a single encrypted,
+//     httpOnly `oauth_state` cookie — self-contained, no DB round-trip, and the
+//     documented choice for stateless/relayed OAuth. (Set via `account` below.)
+//
+//  2. Cookie delivery. A `SameSite=Lax` cookie is not sent on a cross-site
+//     POST, so the `oauth_state` cookie must be `SameSite=None` to survive
+//     Apple's callback. Browsers only accept SameSite=None together with
+//     `Secure`, so this is gated to HTTPS; local http dev keeps the Lax default
+//     (Apple is not exercised there). Scoped to the short-lived OAuth-dance
+//     cookies only — the session cookie stays SameSite=Lax, so the platform's
+//     CSRF posture is unchanged.
+const isHttps = (process.env.API_BASE_URL ?? '').startsWith('https://');
 
 export const auth = betterAuth({
   database: prismaAdapter(prisma, { provider: 'postgresql' }),
@@ -159,12 +167,21 @@ export const auth = betterAuth({
 
   // ── ID generation — always UUID so our FK columns stay @db.Uuid ────────
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  // Store OAuth state in an encrypted cookie instead of a DB verification row
+  // (see the cross-site notes above): removes the "verification not found"
+  // failure for the server-side relay flow.
+  account: {
+    storeStateStrategy: 'cookie',
+  },
+
   advanced: {
     generateId: () => crypto.randomUUID(),
-    // See useCrossSiteStateCookie above: lets the OAuth `state` cookie survive
-    // Apple's cross-site form_post callback. Only the `state` cookie is widened.
-    ...(useCrossSiteStateCookie && {
+    // Widen the OAuth-dance cookies so they survive Apple's cross-site
+    // form_post callback. `oauth_state` is the cookie carrying state under the
+    // cookie strategy; `state` is kept too for safety. Session cookie untouched.
+    ...(isHttps && {
       cookies: {
+        oauth_state: { attributes: { sameSite: 'none', secure: true } },
         state: { attributes: { sameSite: 'none', secure: true } },
       },
     }),
