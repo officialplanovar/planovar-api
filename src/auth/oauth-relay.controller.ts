@@ -74,6 +74,65 @@ function readSessionToken(req: Request): string | null {
   return null;
 }
 
+/**
+ * HTML hand-off page for native custom-scheme deep links.
+ *
+ * In-app browsers (SFSafariViewController and similar) silently ignore an HTTP
+ * 302 to a custom scheme, so a bare redirect to `planovar://…` leaves the user
+ * on a blank page. They do, however, honour a user tap and usually a scripted
+ * navigation — so this page auto-triggers the deep link and also presents a
+ * "Return to Planovar" button as a guaranteed fallback. The deep link is
+ * already validated upstream (isAllowedRedirect); values are escaped for the
+ * HTML attribute and the script string to avoid injection.
+ */
+function renderAppHandoff(deepLink: string): string {
+  const htmlAttr = deepLink
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+  const jsString = JSON.stringify(deepLink);
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Signing you in…</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center;
+    justify-content: center; padding: 24px; background: #0f172a; color: #e2e8f0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  .card { text-align: center; max-width: 320px; }
+  .spinner { width: 36px; height: 36px; margin: 0 auto 20px;
+    border: 3px solid rgba(148,163,184,.3); border-top-color: #38bdf8;
+    border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+  h1 { font-size: 17px; font-weight: 600; margin: 0 0 8px; }
+  p { font-size: 14px; color: #94a3b8; margin: 0 0 24px; line-height: 1.5; }
+  .btn { display: inline-block; padding: 12px 24px; border-radius: 12px;
+    background: #38bdf8; color: #0f172a; font-size: 15px; font-weight: 600;
+    text-decoration: none; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="spinner"></div>
+    <h1>Signing you in…</h1>
+    <p>If Planovar doesn't open automatically, tap the button below.</p>
+    <a class="btn" href="${htmlAttr}">Return to Planovar</a>
+  </div>
+  <script>
+    (function () {
+      try { window.location.replace(${jsString}); } catch (e) {}
+    })();
+  </script>
+</body>
+</html>`;
+}
+
 @ApiExcludeController()
 @Controller('oauth')
 export class OAuthRelayController {
@@ -151,13 +210,17 @@ export class OAuthRelayController {
     }
     const token = readSessionToken(req);
     const sep = redirect.includes('?') ? '&' : '?';
-    if (!token) {
-      res.redirect(`${redirect}${sep}auth_error=nosession`);
+    const target = token
+      ? `${redirect}${sep}planovar_token=${encodeURIComponent(token)}`
+      : `${redirect}${sep}auth_error=nosession`;
+    // Native targets are custom-scheme deep links that in-app browsers won't
+    // reach via a 302 — hand off through an HTML page instead. Web origins keep
+    // the plain redirect.
+    if (MOBILE_SCHEMES.some((s) => redirect.startsWith(s))) {
+      res.status(200).type('html').send(renderAppHandoff(target));
       return;
     }
-    res.redirect(
-      `${redirect}${sep}planovar_token=${encodeURIComponent(token)}`,
-    );
+    res.redirect(target);
   }
 
   /** Promote a freshly-created OAuth user to VENDOR (vendor-app sign-up). */
