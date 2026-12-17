@@ -110,6 +110,12 @@ export const auth = betterAuth({
     'http://localhost:3002', // Flutter vendor web
     'http://localhost:3003', // Admin console (default Next port)
     'http://localhost:3004', // Admin console (documented port)
+    // Sign in with Apple posts its OAuth callback (response_mode=form_post)
+    // from Apple's domain, so the request arrives with Origin
+    // `https://appleid.apple.com`. Better Auth validates Origin against this
+    // list, so Apple's origin must be trusted or the callback is rejected with
+    // INVALID_ORIGIN (the sign-in then shows an "Invalid origin" error page).
+    'https://appleid.apple.com',
     ...(process.env.TRUSTED_ORIGINS ?? '')
       .split(',')
       .map((o) => o.trim())
