@@ -9,6 +9,7 @@ import { BookingStatus, NotificationType, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RedisService } from '../../common/redis/redis.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { assertClean } from '../../common/utils/profanity.util';
 import { CreateReviewDto } from './dto/create-review.dto';
 import { ReviewResponseDto } from './dto/review-response.dto';
 
@@ -27,6 +28,10 @@ export class ReviewsService {
   ) {}
 
   async create(reviewerId: string, dto: CreateReviewDto) {
+    // Trust & Safety (App Store Guideline 1.2): filter objectionable language.
+    assertClean(dto.title, 'review title');
+    assertClean(dto.body, 'review');
+
     const booking = await this.prisma.booking.findUnique({
       where: { id: dto.bookingId },
       select: {
@@ -163,6 +168,9 @@ export class ReviewsService {
   }
 
   async respond(reviewId: string, vendorUserId: string, dto: ReviewResponseDto) {
+    // Trust & Safety (App Store Guideline 1.2): filter objectionable language.
+    assertClean(dto.body, 'reply');
+
     const review = await this.prisma.review.findUnique({
       where: { id: reviewId },
       include: {

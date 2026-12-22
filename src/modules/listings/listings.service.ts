@@ -9,6 +9,7 @@ import { MediaType, PricingType, Prisma, SubscriptionTier } from '@prisma/client
 import { PrismaService } from '../../prisma/prisma.service';
 import { RedisService } from '../../common/redis/redis.service';
 import { TypesenseSyncService } from '../../common/typesense/typesense-sync.service';
+import { assertClean } from '../../common/utils/profanity.util';
 import { CreateListingDto } from './dto/create-listing.dto';
 import { UpdateListingDto } from './dto/update-listing.dto';
 
@@ -30,6 +31,9 @@ export class ListingsService {
   ) {}
 
   async create(userId: string, dto: CreateListingDto) {
+    // Trust & Safety (App Store Guideline 1.2): filter objectionable language.
+    assertClean(dto.title, 'listing title');
+    assertClean(dto.description, 'listing description');
     // Always resolve the vendor from the session user — never trust a
     // client-supplied vendorId (it would allow listing under another vendor).
     const vendor = await this.prisma.vendorProfile.findUnique({
