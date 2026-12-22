@@ -7,14 +7,17 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RedisService } from '../../common/redis/redis.service';
+import { ModerationService } from '../moderation/moderation.service';
+import { assertClean } from '../../common/utils/profanity.util';
 import { SendMessageDto } from './dto/send-message.dto';
-import { MessageType } from '@prisma/client';
+import { ConversationType, MessageType } from '@prisma/client';
 
 @Injectable()
 export class MessagingService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(RedisService) private readonly redis: RedisService,
+    @Inject(ModerationService) private readonly moderation: ModerationService,
   ) {}
 
   // ─── Conversations ────────────────────────────────────────────────────────
@@ -243,6 +246,25 @@ export class MessagingService {
   ) {
     await this.assertParticipant(conversationId, senderId);
 
+    // Trust & Safety (App Store Guideline 1.2): filter objectionable language
+    // and prevent contact between blocked users in direct conversations.
+    assertClean(dto.content, 'message');
+    const convo = await this.prisma.conversation.findUnique({
+      where: { id: conversationId },
+      select: { type: true },
+    });
+    if (convo?.type === ConversationType.DIRECT) {
+      const others = (await this.participantUserIds(conversationId)).filter(
+        (id) => id !== senderId,
+      );
+      const blocked = await this.moderation.blockedUserIds(senderId);
+      if (others.some((id) => blocked.includes(id))) {
+        throw new ForbiddenException(
+          'You can no longer message this user.',
+        );
+      }
+    }
+
     const [message] = await this.prisma.$transaction([
       this.prisma.message.create({
         data: {
@@ -317,10 +339,15 @@ export class MessagingService {
   ) {
     await this.assertParticipant(conversationId, userId);
 
+    // Hide messages from users in a block relationship with the viewer
+    // (App Store Guideline 1.2).
+    const blocked = await this.moderation.blockedUserIds(userId);
+
     return this.prisma.message.findMany({
       where: {
         conversationId,
         ...(cursor ? { id: { lt: cursor } } : {}),
+        ...(blocked.length ? { senderId: { notIn: blocked } } : {}),
       },
       orderBy: { createdAt: 'desc' },
       take,
