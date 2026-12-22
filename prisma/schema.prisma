@@ -1207,6 +1207,9 @@ model ContentReport {
   reason         String
   details        String?
   status         ReportStatus     @default(PENDING)
+  reviewedById   String?          @map("reviewed_by_id") // admin who actioned it
+  reviewedAt     DateTime?        @map("reviewed_at")
+  resolutionNote String?          @map("resolution_note")
   createdAt      DateTime         @default(now()) @map("created_at")
   updatedAt      DateTime         @updatedAt @map("updated_at")
 
