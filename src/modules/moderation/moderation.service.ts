@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { ReportTargetType } from '@prisma/client';
+import { ReportTargetType, ReportStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateReportDto } from './dto/create-report.dto';
 
@@ -146,5 +146,90 @@ export class ModerationService {
       select: { id: true },
     });
     return !!row;
+  }
+
+  // ── Admin moderation queue (App Store Guideline 1.2 operations) ──────────
+
+  private static readonly reporterSelect = {
+    id: true,
+    name: true,
+    email: true,
+  } as const;
+
+  /** Paginated report list for the admin queue, newest first. */
+  async listReports(params: {
+    status?: ReportStatus;
+    page?: number;
+    take?: number;
+  }) {
+    const take = Math.min(Math.max(params.take ?? 25, 1), 100);
+    const page = Math.max(params.page ?? 1, 1);
+    const where: Prisma.ContentReportWhereInput = params.status
+      ? { status: params.status }
+      : {};
+
+    const [total, items] = await this.prisma.$transaction([
+      this.prisma.contentReport.count({ where }),
+      this.prisma.contentReport.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: (page - 1) * take,
+        take,
+        include: {
+          reporter: { select: ModerationService.reporterSelect },
+          reportedUser: { select: ModerationService.reporterSelect },
+        },
+      }),
+    ]);
+
+    return { total, page, take, items };
+  }
+
+  /** Counts per status, for the queue's filter badges. */
+  async reportStats() {
+    const grouped = await this.prisma.contentReport.groupBy({
+      by: ['status'],
+      _count: { _all: true },
+    });
+    const counts: Record<string, number> = {
+      PENDING: 0,
+      REVIEWING: 0,
+      ACTIONED: 0,
+      DISMISSED: 0,
+    };
+    for (const g of grouped) counts[g.status] = g._count._all;
+    counts.total = Object.values(counts).reduce((a, b) => a + b, 0);
+    return counts;
+  }
+
+  /** Record an admin's decision on a report. */
+  async updateReportStatus(
+    adminId: string,
+    id: string,
+    status: ReportStatus,
+    note?: string,
+  ) {
+    const existing = await this.prisma.contentReport.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+    if (!existing) throw new NotFoundException('Report not found.');
+
+    const resolved =
+      status === ReportStatus.ACTIONED || status === ReportStatus.DISMISSED;
+
+    return this.prisma.contentReport.update({
+      where: { id },
+      data: {
+        status,
+        resolutionNote: note ?? undefined,
+        reviewedById: adminId,
+        reviewedAt: resolved ? new Date() : null,
+      },
+      include: {
+        reporter: { select: ModerationService.reporterSelect },
+        reportedUser: { select: ModerationService.reporterSelect },
+      },
+    });
   }
 }
