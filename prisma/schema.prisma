@@ -265,6 +265,10 @@ model User {
   conversationsAsClient    Conversation[]            @relation("ClientConversations")
   conversationParticipants ConversationParticipant[]
   favourites               Favourite[]
+  reportsMade              ContentReport[]           @relation("ReportsMade")
+  reportsAgainst           ContentReport[]           @relation("ReportsAgainst")
+  blocksMade               UserBlock[]               @relation("BlocksMade")
+  blocksAgainst            UserBlock[]               @relation("BlocksAgainst")
 
   @@map("user")
 }
@@ -1168,4 +1172,64 @@ model AuditLog {
   @@index([userId])
   @@index([resourceType, resourceId])
   @@map("audit_logs")
+}
+
+// ─────────────────────────────────────────────
+// GROUP 9 — TRUST & SAFETY (user-generated content moderation)
+// Report objectionable content and block abusive users. Required for apps
+// with user-generated content (App Store Guideline 1.2). Reports are triaged
+// by the team within 24 hours; blocking hides the blocked user's content and
+// prevents further contact.
+// ─────────────────────────────────────────────
+
+enum ReportTargetType {
+  USER
+  VENDOR
+  LISTING
+  REVIEW
+  MESSAGE
+  CONVERSATION
+}
+
+enum ReportStatus {
+  PENDING
+  REVIEWING
+  ACTIONED
+  DISMISSED
+}
+
+model ContentReport {
+  id             String           @id @default(uuid()) @db.Uuid
+  reporterId     String           @map("reporter_id") // FK → user.id (text)
+  targetType     ReportTargetType @map("target_type")
+  targetId       String           @map("target_id") // id of the reported entity
+  reportedUserId String?          @map("reported_user_id") // owner of the content, for triage
+  reason         String
+  details        String?
+  status         ReportStatus     @default(PENDING)
+  createdAt      DateTime         @default(now()) @map("created_at")
+  updatedAt      DateTime         @updatedAt @map("updated_at")
+
+  reporter     User  @relation("ReportsMade", fields: [reporterId], references: [id], onDelete: Cascade)
+  reportedUser User? @relation("ReportsAgainst", fields: [reportedUserId], references: [id], onDelete: SetNull)
+
+  @@index([status])
+  @@index([reportedUserId])
+  @@index([targetType, targetId])
+  @@map("content_reports")
+}
+
+model UserBlock {
+  id        String   @id @default(uuid()) @db.Uuid
+  blockerId String   @map("blocker_id") // FK → user.id (text)
+  blockedId String   @map("blocked_id") // FK → user.id (text)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  blocker User @relation("BlocksMade", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked User @relation("BlocksAgainst", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerId, blockedId])
+  @@index([blockerId])
+  @@index([blockedId])
+  @@map("user_blocks")
 }

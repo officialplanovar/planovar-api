@@ -39,6 +39,7 @@ import { MessagingModule } from './modules/messaging/messaging.module';
 import { CallsModule } from './modules/calls/calls.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { SearchModule } from './modules/search/search.module';
+import { ModerationModule } from './modules/moderation/moderation.module';
 
 @Module({
   imports: [
@@ -95,6 +96,7 @@ import { SearchModule } from './modules/search/search.module';
     CallsModule,
     NotificationsModule,
     SearchModule,
+    ModerationModule,
   ],
   providers: [
     // Apply the rate limiter globally.
