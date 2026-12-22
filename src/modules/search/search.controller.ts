@@ -26,9 +26,12 @@ import {
 } from './dto/search-listings.dto';
 import { SearchService } from './search.service';
 
+// Guards are applied per-route rather than on the whole controller: browsing
+// and searching listings/vendors are non-account features and must work for
+// signed-out (guest) users (App Store Guideline 5.1.1). Account- and
+// admin-only routes below keep their own SessionAuthGuard / RolesGuard.
 @ApiTags('Search')
 @ApiBearerAuth()
-@UseGuards(SessionAuthGuard)
 @Controller('search')
 export class SearchController {
   constructor(
@@ -39,6 +42,7 @@ export class SearchController {
   // ─── Health ────────────────────────────────────────────────────────────────
 
   @Get('health')
+  @UseGuards(SessionAuthGuard)
   @ApiOperation({
     summary:
       'Typesense health: reachability + per-collection doc counts and schema drift',
@@ -112,7 +116,7 @@ export class SearchController {
   // ─── Events (Admin only) ───────────────────────────────────────────────────
 
   @Get('events')
-  @UseGuards(RolesGuard)
+  @UseGuards(SessionAuthGuard, RolesGuard)
   @Roles(UserRole.ADMIN)
   @ApiOperation({ summary: 'Search events — Admin only' })
   @ApiQuery({ name: 'q', required: false, type: 'string' })
@@ -157,7 +161,7 @@ export class SearchController {
   // ─── Admin Sync ────────────────────────────────────────────────────────────
 
   @Post('admin/sync')
-  @UseGuards(RolesGuard)
+  @UseGuards(SessionAuthGuard, RolesGuard)
   @Roles(UserRole.ADMIN)
   @ApiOperation({ summary: 'Trigger bulk re-sync of all listings and vendors into Typesense — Admin only' })
   async triggerSync() {
